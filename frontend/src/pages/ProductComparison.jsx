@@ -1,57 +1,195 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, ArrowLeftRight, BarChart3, RefreshCw } from "lucide-react";
+import {
+  AlertCircle, ArrowLeftRight, BarChart3, Check, CircleHelp,
+  Package, RefreshCw, ShieldAlert, Sparkles, Star, TrendingUp,
+} from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api from "../services/api";
 import { compareProducts } from "../services/comparisonService";
 import { calculateCoverage, clampPercentage, formatPercentage } from "../utils/comparisonMetrics";
+import "./phase6.css";
 
 const pct = formatPercentage;
+const number = (value) => Number(value || 0).toLocaleString();
 
-function MetricBar({ label, value, tone }) {
-  const tones = { positive: "bg-emerald-500", neutral: "bg-amber-400", negative: "bg-rose-500" };
-  return <div className="space-y-1"><div className="flex justify-between text-xs"><span className="capitalize text-slate-600">{label}</span><b>{pct(value)}</b></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full ${tones[tone]}`} style={{ width: `${clampPercentage(value)}%` }}/></div></div>;
+function MetricBar({ label, value, tone = "positive" }) {
+  const safe = clampPercentage(value);
+  return (
+    <div className="rg6-metric">
+      <div><span>{label}</span><strong>{pct(safe)}</strong></div>
+      <div className="rg6-track"><i className={`is-${tone}`} style={{ width: `${safe}%` }} /></div>
+    </div>
+  );
+}
+
+function Stat({ icon: Icon, label, value, hint, tone }) {
+  return <div className="rg6-stat">
+    <span className={`rg6-stat-icon is-${tone}`}><Icon size={18}/></span>
+    <div><span>{label}</span><strong>{value}</strong><small>{hint}</small></div>
+  </div>;
+}
+
+function ProductCard({ product }) {
+  const coverage = calculateCoverage(product.analyzed_reviews, product.total_reviews);
+  return (
+    <article className="rg6-product-card">
+      <div className="rg6-product-card-head">
+        <div className="rg6-product-symbol"><Package size={19}/></div>
+        <div className="rg6-product-card-name"><h3>{product.name}</h3><p>{product.brand || product.category || "Product"}</p></div>
+      </div>
+      <div className="rg6-product-stats">
+        <div><span>Average rating</span><strong>{product.average_rating == null ? "—" : Number(product.average_rating).toFixed(2)}<small>/5</small></strong></div>
+        <div><span>Total reviews</span><strong>{number(product.total_reviews)}</strong></div>
+      </div>
+      <div className="rg6-coverage">
+        <div><span>Analysis coverage</span><strong>{pct(product.analysis_coverage_percentage)}</strong></div>
+        <div className="rg6-track"><i className="is-violet" style={{width:`${coverage}%`}}/></div>
+        <small>{number(product.analyzed_reviews)} of {number(product.total_reviews)} reviews analysed</small>
+      </div>
+      <div className="rg6-card-subtitle">Sentiment distribution</div>
+      <div className="rg6-bars">
+        <MetricBar label="Positive" value={product.sentiment?.percentages?.positive} tone="positive"/>
+        <MetricBar label="Neutral" value={product.sentiment?.percentages?.neutral} tone="neutral"/>
+        <MetricBar label="Negative" value={product.sentiment?.percentages?.negative} tone="negative"/>
+      </div>
+      <div className="rg6-risk-strip">
+        <span><i className="is-low"/> Low {number(product.risk_counts?.low)}</span>
+        <span><i className="is-medium"/> Medium {number(product.risk_counts?.medium)}</span>
+        <span><i className="is-high"/> High {number(product.risk_counts?.high)}</span>
+      </div>
+      {product.insights_stale && <div className="rg6-stale-note"><CircleHelp size={13}/> Product insights may be outdated. Refresh them from AI Insights.</div>}
+    </article>
+  );
 }
 
 export default function ProductComparison({ organizationId: activeOrganizationId }) {
   const { organizations } = useAuth();
-  const [organizationId, setOrganizationId] = useState("");
+  const [organizationId, setOrganizationId] = useState(activeOrganizationId ? String(activeOrganizationId) : "");
   const [products, setProducts] = useState([]);
   const [selected, setSelected] = useState([]);
   const [comparison, setComparison] = useState(null);
+  const [loadingProducts, setLoadingProducts] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [hasLoaded, setHasLoaded] = useState(false);
 
-  useEffect(() => { if (activeOrganizationId) setOrganizationId(String(activeOrganizationId)); }, [activeOrganizationId]);
-  useEffect(() => { if (!organizationId && organizations.length) setOrganizationId(String(organizations[0].id)); }, [organizations, organizationId]);
   useEffect(() => {
-    if (!organizationId) return;
+    if (activeOrganizationId) setOrganizationId(String(activeOrganizationId));
+  }, [activeOrganizationId]);
+
+  useEffect(() => {
+    if (!organizationId && organizations.length) setOrganizationId(String(organizations[0].id));
+  }, [organizations, organizationId]);
+
+  useEffect(() => {
+    if (!organizationId) { setProducts([]); setSelected([]); setComparison(null); return; }
     let alive = true;
+    setLoadingProducts(true); setError(""); setProducts([]); setSelected([]); setComparison(null); setHasLoaded(false);
     api.get("/products", { params: { organization_id: organizationId, status: "active", page: 1, page_size: 100 } })
-      .then(({ data }) => { if (alive) { setProducts(data.items || []); setSelected([]); setComparison(null); } })
-      .catch((err) => { if (alive) setError(err.response?.data?.detail || "Unable to load products."); });
+      .then(({data}) => { if (alive) setProducts(data.items || []); })
+      .catch((err) => { if (alive) setError(err.response?.data?.detail || "Unable to load active products."); })
+      .finally(() => { if (alive) setLoadingProducts(false); });
     return () => { alive = false; };
   }, [organizationId]);
 
-  const selectedProducts = useMemo(() => products.filter((product) => selected.includes(product.id)), [products, selected]);
-  function toggleProduct(id) { setSelected((current) => current.includes(id) ? current.filter((value) => value !== id) : current.length < 4 ? [...current, id] : current); setComparison(null); }
-  async function runComparison() {
-    if (selected.length < 2) return;
-    setLoading(true); setError("");
-    try { setComparison(await compareProducts(selected, Number(organizationId))); }
-    catch (err) { setError(err.response?.data?.detail || "Comparison failed."); }
-    finally { setLoading(false); }
-  }
-  const aspectNames = [...new Set((comparison?.products || []).flatMap((product) => product.aspects.map((item) => item.aspect)))].sort();
+  const selectedProducts = useMemo(() => products.filter((p) => selected.includes(p.id)), [products, selected]);
+  const aspectNames = useMemo(() => [...new Set((comparison?.products || []).flatMap((p) => (p.aspects || []).map((a) => a.aspect)))].sort(), [comparison]);
 
-  return <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-8">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-sm font-semibold text-indigo-600">PRODUCT INTELLIGENCE</p><h1 className="mt-1 text-3xl font-bold text-slate-900">Product comparison</h1><p className="mt-2 text-sm text-slate-500">Compare customer sentiment, product aspects, review coverage and recurring issues.</p></div><div className="rounded-xl bg-indigo-50 p-3 text-indigo-700"><ArrowLeftRight size={24}/></div></div>
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="grid gap-4 md:grid-cols-[1fr_2fr]"><label className="text-sm font-medium text-slate-700">Workspace<select className="form-input mt-2" value={organizationId} onChange={(e) => setOrganizationId(e.target.value)}>{organizations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}</select></label><div><div className="flex justify-between text-sm"><b>Select products (2–4)</b><span className="text-slate-500">{selected.length}/4 selected</span></div><div className="mt-2 grid gap-2 sm:grid-cols-2">{products.map((product) => <label key={product.id} className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 ${selected.includes(product.id) ? "border-indigo-400 bg-indigo-50" : "border-slate-200"}`}><input type="checkbox" checked={selected.includes(product.id)} disabled={!selected.includes(product.id) && selected.length >= 4} onChange={() => toggleProduct(product.id)}/><span className="min-w-0"><span className="block truncate text-sm font-semibold">{product.name}</span><span className="text-xs text-slate-500">{product.brand || product.category || "Product"}</span></span></label>)}</div></div></div><div className="mt-4 flex flex-wrap items-center gap-3"><button onClick={runComparison} disabled={selected.length < 2 || loading} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{loading ? <RefreshCw className="animate-spin" size={16}/> : <BarChart3 size={16}/>} Compare products</button><span className="text-xs text-slate-500">{selectedProducts.map((item) => item.name).join(" · ")}</span></div></section>
-    {error && <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"><AlertCircle size={17}/>{error}</div>}
+  function toggleProduct(id) {
+    setSelected((current) => current.includes(id) ? current.filter((v) => v !== id) : current.length < 4 ? [...current, id] : current);
+    setComparison(null); setHasLoaded(false);
+  }
+
+  async function runComparison() {
+    if (selected.length < 2 || loading) return;
+    setLoading(true); setError(""); setComparison(null);
+    try {
+      const result = await compareProducts(selected, Number(organizationId));
+      setComparison(result); setHasLoaded(true);
+    } catch (err) {
+      setError(err.response?.data?.detail || "Comparison failed. Please try again.");
+    } finally { setLoading(false); }
+  }
+
+  const totalReviews = comparison?.products?.reduce((sum, p) => sum + Number(p.total_reviews || 0), 0) || 0;
+  const avgCoverage = comparison?.products?.length
+    ? comparison.products.reduce((sum, p) => sum + Number(p.analysis_coverage_percentage || 0), 0) / comparison.products.length : 0;
+  const highRisk = comparison?.products?.reduce((sum, p) => sum + Number(p.risk_counts?.high || 0), 0) || 0;
+
+  return <main className="rg6-page">
+    <header className="rg6-header">
+      <div><span className="rg6-kicker">PRODUCT INTELLIGENCE / BENCHMARKING</span><h1>Product comparison</h1><p>Compare review performance, sentiment, risk and product feedback side by side.</p></div>
+      <div className="rg6-header-mark"><ArrowLeftRight size={23}/></div>
+    </header>
+
+    <section className="rg6-panel rg6-selector-panel">
+      <div className="rg6-panel-heading"><div><span className="rg6-eyebrow">BUILD A COMPARISON</span><h2>Select products</h2><p>Choose between two and four active products from the same workspace.</p></div><span className="rg6-selected-count">{selected.length} / 4 selected</span></div>
+      <label className="rg6-field"><span>Workspace</span><select value={organizationId} onChange={(e)=>setOrganizationId(e.target.value)} disabled={loadingProducts || loading}>{organizations.map((org)=><option key={org.id} value={org.id}>{org.name}</option>)}</select></label>
+      {loadingProducts ? <div className="rg6-loading-lines"><i/><i/><i/></div> : products.length ? <div className="rg6-product-picker">
+        {products.map((product)=> {
+          const checked = selected.includes(product.id);
+          const disabled = !checked && selected.length >= 4;
+          return <label key={product.id} className={`rg6-picker-item ${checked?"is-selected":""} ${disabled?"is-disabled":""}`}>
+            <input type="checkbox" checked={checked} disabled={disabled || loading} onChange={()=>toggleProduct(product.id)}/>
+            <span className="rg6-picker-check">{checked && <Check size={13}/>}</span>
+            <span className="rg6-picker-copy"><strong>{product.name}</strong><small>{product.brand || product.category || "Product"}</small></span>
+            {checked && <span className="rg6-picker-tag">Selected</span>}
+          </label>;
+        })}
+      </div> : <div className="rg6-empty"><Package size={22}/><strong>No active products found</strong><p>Add or activate products before comparing them.</p></div>}
+      <div className="rg6-selector-footer">
+        <span>{selectedProducts.length ? selectedProducts.map((p)=>p.name).join(" · ") : "Select at least two products to begin."}</span>
+        <button className="rg6-button rg6-primary" onClick={runComparison} disabled={selected.length<2 || loading || loadingProducts}>
+          {loading ? <RefreshCw size={15} className="rg6-spin"/> : <BarChart3 size={15}/>} {loading ? "Comparing…" : "Compare products"}
+        </button>
+      </div>
+    </section>
+
+    {error && <div className="rg6-alert"><AlertCircle size={17}/><span>{error}</span></div>}
+
     {comparison && <>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{comparison.products.map((product) => <article key={product.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="truncate text-lg font-bold">{product.name}</p><p className="mt-1 text-xs text-slate-500">{product.brand || product.category || "Product"}</p><div className="mt-4 grid grid-cols-2 gap-3"><div><p className="text-xs text-slate-500">Average rating</p><p className="text-2xl font-bold">{product.average_rating ?? "—"}<span className="text-sm text-slate-400">/5</span></p></div><div><p className="text-xs text-slate-500">Reviews</p><p className="text-2xl font-bold">{product.total_reviews}</p></div></div><div className="mt-4"><p className="mb-2 text-xs text-slate-500">Analysis coverage · {product.analyzed_reviews}/{product.total_reviews}</p><div className="h-2 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-indigo-500" style={{ width: `${calculateCoverage(product.analyzed_reviews, product.total_reviews)}%` }}/></div><p className="mt-1 text-right text-xs font-semibold">{pct(product.analysis_coverage_percentage)}</p></div><div className="mt-4 space-y-3">{["positive", "neutral", "negative"].map((key) => <MetricBar key={key} label={key} tone={key} value={product.sentiment.percentages[key]}/>)}</div></article>)}</div>
-      <section className="rounded-2xl border border-slate-200 bg-white p-5"><h2 className="text-lg font-bold">Aspect sentiment comparison</h2><p className="mt-1 text-xs text-slate-500">Percentages are based only on completed aspect analyses.</p>{aspectNames.length ? <div className="mt-4 space-y-5">{aspectNames.map((aspect) => <div key={aspect}><h3 className="mb-2 text-sm font-semibold capitalize">{aspect.replaceAll("_", " ")}</h3><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">{comparison.products.map((product) => { const metric = product.aspects.find((item) => item.aspect === aspect); return <div key={product.id} className="rounded-lg bg-slate-50 p-3"><p className="truncate text-xs font-semibold text-slate-600">{product.name}</p>{metric ? <><p className="mt-2 text-xs">Positive {pct(metric.positive_percentage)}</p><div className="mt-1 h-2 rounded-full bg-slate-200"><div className="h-2 rounded-full bg-emerald-500" style={{ width: `${metric.positive_percentage}%` }}/></div><p className="mt-2 text-xs">Negative {pct(metric.negative_percentage)} · {metric.total} mentions</p></> : <p className="mt-2 text-xs text-slate-400">No aspect analysis available</p>}</div>; })}</div></div>)}</div> : <p className="mt-4 text-sm text-slate-500">No completed aspect analyses found for these products.</p>}</section>
-      <section className="grid gap-4 lg:grid-cols-2">{comparison.products.map((product) => <article key={product.id} className="rounded-2xl border border-slate-200 bg-white p-5"><h2 className="text-lg font-bold">{product.name}: recurring issues</h2>{product.top_issues.length ? <ul className="mt-3 space-y-3">{product.top_issues.map((issue) => <li key={issue.name} className="flex items-center justify-between gap-3 border-b border-slate-100 pb-2"><div><p className="text-sm font-semibold">{issue.name}</p><p className="text-xs text-slate-500">{issue.negative_review_count} negative mentions / {issue.review_count} reviews</p></div><span className="rounded-full bg-slate-100 px-2 py-1 text-xs capitalize">{issue.severity}</span></li>)}</ul> : <p className="mt-3 text-sm text-slate-500">No issue data available.</p>}<h3 className="mt-5 text-sm font-semibold">Review summary</h3>{product.insights_stale && <p className="mt-1 text-xs text-amber-700">Insights may be outdated. Refresh them in AI Insights.</p>}{product.summary ? <div className="mt-2 space-y-2 text-sm text-slate-600"><p><b>Overall:</b> {product.summary.overall || "—"}</p><p><b>Positive:</b> {product.summary.positive || "—"}</p><p><b>Negative:</b> {product.summary.negative || "—"}</p></div> : <p className="mt-2 text-sm text-slate-500">Insights have not been generated.</p>}</article>)}</section>
-      <div className="rounded-xl bg-amber-50 p-4 text-xs leading-5 text-amber-900"><b>Interpretation notes</b><ul className="mt-1 list-disc pl-5">{comparison.notes.map((note) => <li key={note}>{note}</li>)}</ul></div>
+      <section className="rg6-summary-grid">
+        <Stat icon={Package} label="Products compared" value={comparison.comparison_count} hint="Selected active products" tone="violet"/>
+        <Stat icon={BarChart3} label="Combined reviews" value={number(totalReviews)} hint="Across selected products" tone="blue"/>
+        <Stat icon={TrendingUp} label="Average analysis coverage" value={pct(avgCoverage)} hint="Mean coverage across products" tone="green"/>
+        <Stat icon={ShieldAlert} label="High-risk reviews" value={number(highRisk)} hint="Completed high-risk analyses" tone="rose"/>
+      </section>
+
+      <section className="rg6-panel">
+        <div className="rg6-panel-heading"><div><span className="rg6-eyebrow">SIDE-BY-SIDE PERFORMANCE</span><h2>Product scorecards</h2><p>Review volume, average rating, analysis coverage, sentiment and assessed risk.</p></div><span className="rg6-result-tag"><Check size={13}/> Comparison ready</span></div>
+        <div className="rg6-scorecard-grid">{comparison.products.map((product)=><ProductCard key={product.id} product={product}/>)}</div>
+      </section>
+
+      <section className="rg6-panel">
+        <div className="rg6-panel-heading"><div><span className="rg6-eyebrow">FEATURE-LEVEL FEEDBACK</span><h2>Aspect sentiment comparison</h2><p>Compare positive and negative feedback for product features. Only completed aspect analyses are counted.</p></div></div>
+        {aspectNames.length ? <div className="rg6-aspect-list">{aspectNames.map((aspect)=><div className="rg6-aspect-row" key={aspect}>
+          <h3>{String(aspect).replaceAll("_"," ")}</h3>
+          <div className="rg6-aspect-products">{comparison.products.map((product)=>{
+            const metric=(product.aspects||[]).find((a)=>a.aspect===aspect);
+            return <div className="rg6-aspect-product" key={product.id}><div><strong>{product.name}</strong><span>{metric ? `${number(metric.total)} mentions` : "No analysis"}</span></div>
+              {metric ? <><MetricBar label="Positive" value={metric.positive_percentage} tone="positive"/><MetricBar label="Negative" value={metric.negative_percentage} tone="negative"/></> : <p className="rg6-no-data">No completed aspect analysis available.</p>}
+            </div>;
+          })}</div>
+        </div>)}</div> : <div className="rg6-empty"><Sparkles size={22}/><strong>No aspect analyses available</strong><p>Run aspect sentiment analysis in AI Insights to populate this comparison.</p></div>}
+      </section>
+
+      <section className="rg6-panel">
+        <div className="rg6-panel-heading"><div><span className="rg6-eyebrow">CUSTOMER PAIN POINTS</span><h2>Recurring issues & review summaries</h2><p>Review the most frequently reported issues and existing generated summaries.</p></div></div>
+        <div className="rg6-detail-grid">{comparison.products.map((product)=><article className="rg6-detail-card" key={product.id}>
+          <h3>{product.name}</h3>
+          <div className="rg6-detail-section"><strong>Recurring issues</strong>
+            {product.top_issues?.length ? product.top_issues.map((issue)=><div className="rg6-issue" key={issue.name}><div><b>{issue.name}</b><small>{number(issue.negative_review_count)} negative / {number(issue.review_count)} reviews</small></div><span className={`rg6-severity is-${String(issue.severity||"").toLowerCase()}`}>{issue.severity}</span></div>) : <p className="rg6-no-data">No saved issue data available.</p>}
+          </div>
+          <div className="rg6-detail-section"><strong>Review summary</strong>
+            {product.summary ? <div className="rg6-summary-copy"><p><b>Overall</b>{product.summary.overall || "Not available"}</p><p><b>Positive</b>{product.summary.positive || "Not available"}</p><p><b>Negative</b>{product.summary.negative || "Not available"}</p></div> : <p className="rg6-no-data">Insights have not been generated.</p>}
+            {product.insights_stale && <span className="rg6-stale-note"><CircleHelp size={13}/> Summary may be outdated. Refresh in AI Insights.</span>}
+          </div>
+        </article>)}</div>
+      </section>
+      <section className="rg6-notes"><strong>How to interpret this comparison</strong><ul>{(comparison.notes||[]).map((note,i)=><li key={i}>{note}</li>)}</ul></section>
     </>}
-  </div>;
+
+    {!comparison && hasLoaded && <div className="rg6-empty"><Star size={22}/><strong>No comparison results</strong><p>Choose products and run the comparison again.</p></div>}
+    {!comparison && !hasLoaded && !error && <div className="rg6-empty rg6-empty-large"><ArrowLeftRight size={25}/><strong>Your comparison will appear here</strong><p>Select two to four products above to compare their customer feedback and AI analysis.</p></div>}
+  </main>;
 }

@@ -1,6 +1,12 @@
 
 import { useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import {
+  NavLink,
+  Outlet,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
+
 import {
   LayoutDashboard,
   Package,
@@ -15,10 +21,139 @@ import {
   CircleUserRound,
   Menu,
   X,
+  LogOut,
+  ChevronDown,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
+
+import { AnimatePresence, motion } from "framer-motion";
 
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
+import ThemeToggle from "./ThemeToggle";
+
+const navigation = [
+  {
+    section: "OVERVIEW",
+    items: [
+      {
+        name: "Dashboard",
+        path: "/",
+        icon: LayoutDashboard,
+        end: true,
+      },
+    ],
+  },
+  {
+    section: "MANAGEMENT",
+    items: [
+      {
+        name: "Products",
+        path: "/products",
+        icon: Package,
+      },
+      {
+        name: "Reviews",
+        path: "/reviews",
+        icon: MessageSquareText,
+      },
+    ],
+  },
+  {
+    section: "INTELLIGENCE",
+    items: [
+      {
+        name: "AI Insights",
+        path: "/ai-insights",
+        icon: BrainCircuit,
+        badge: "AI",
+      },
+      {
+        name: "Compare Products",
+        path: "/comparison",
+        icon: ArrowLeftRight,
+      },
+      {
+        name: "Reports",
+        path: "/reports",
+        icon: FileDown,
+      },
+    ],
+  },
+  {
+    section: "WORKSPACE",
+    items: [
+      {
+        name: "Team Members",
+        path: "/team",
+        icon: Users,
+      },
+      {
+        name: "My Profile",
+        path: "/profile",
+        icon: CircleUserRound,
+      },
+    ],
+  },
+];
+
+function getPageInfo(pathname) {
+  if (pathname === "/") {
+    return {
+      title: "Dashboard",
+      description: "Your business intelligence at a glance.",
+    };
+  }
+
+  const pages = {
+    "/products": {
+      title: "Products",
+      description: "Manage and monitor your product catalogue.",
+    },
+    "/reviews": {
+      title: "Reviews",
+      description: "Monitor customer feedback and review activity.",
+    },
+    "/ai-insights": {
+      title: "AI Insights",
+      description: "Understand your customers with AI-powered intelligence.",
+    },
+    "/comparison": {
+      title: "Product Comparison",
+      description: "Compare products using customer review intelligence.",
+    },
+    "/reports": {
+      title: "Reports & Exports",
+      description: "Generate and export business intelligence reports.",
+    },
+    "/team": {
+      title: "Team Members",
+      description: "Manage your organization and team members.",
+    },
+    "/profile": {
+      title: "My Profile",
+      description: "Manage your account information and preferences.",
+    },
+  };
+
+  return pages[pathname] || {
+    title: "ReviewGuard AI",
+    description: "Product Review Intelligence Platform.",
+  };
+}
+
+function getInitials(name) {
+  if (!name) return "U";
+
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase();
+}
 
 export default function AppLayout({
   organizations,
@@ -27,60 +162,23 @@ export default function AppLayout({
   setOrganizations,
 }) {
   const { user, logout } = useAuth();
+
   const navigate = useNavigate();
+  const location = useLocation();
+
   const [mobileMenu, setMobileMenu] = useState(false);
-  const [showOrganizationForm, setShowOrganizationForm] =
-    useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [showOrganizationForm, setShowOrganizationForm] = useState(false);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
 
   const [organizationName, setOrganizationName] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const navigation = [
-    {
-      name: "Dashboard",
-      path: "/",
-      icon: LayoutDashboard,
-    },
-    {
-      name: "Products",
-      path: "/products",
-      icon: Package,
-    },
-    {
-      name: "Reviews",
-      path: "/reviews",
-      icon: MessageSquareText,
-    },
-    {
-      name: "AI Insights",
-      path: "/ai-insights",
-      icon: BrainCircuit,
-    },
-    {
-      name: "Compare Products",
-      path: "/comparison",
-      icon: ArrowLeftRight,
-    },
-    {
-      name: "Reports",
-      path: "/reports",
-      icon: FileDown,
-    },
-    {
-      name: "Team",
-      path: "/team",
-      icon: Users,
-    },
-    {
-      name: "Profile",
-      path: "/profile",
-      icon: CircleUserRound,
-    },
-  ];
+  const pageInfo = getPageInfo(location.pathname);
 
-  async function createOrganization(e) {
-    e.preventDefault();
+  async function createOrganization(event) {
+    event.preventDefault();
 
     if (organizationName.trim().length < 2) {
       setError("Organization name must contain at least 2 characters.");
@@ -103,6 +201,7 @@ export default function AppLayout({
       ]);
 
       setSelectedOrganization(newOrganization);
+
       setOrganizationName("");
       setShowOrganizationForm(false);
     } catch (err) {
@@ -116,12 +215,13 @@ export default function AppLayout({
   }
 
   async function handleLogout() {
+    setShowProfileMenu(false);
     await logout();
     navigate("/login", { replace: true });
   }
 
-  function handleOrganizationChange(e) {
-    const id = Number(e.target.value);
+  function handleOrganizationChange(event) {
+    const id = Number(event.target.value);
 
     const organization = organizations.find(
       (item) => item.id === id
@@ -130,229 +230,402 @@ export default function AppLayout({
     setSelectedOrganization(organization || null);
   }
 
-  return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+  function openOrganizationForm() {
+    setError("");
+    setOrganizationName("");
+    setShowOrganizationForm(true);
+  }
 
-      {/* Mobile overlay */}
-      {mobileMenu && (
-        <div
-          className="fixed inset-0 z-40 bg-black/40 lg:hidden"
-          onClick={() => setMobileMenu(false)}
-        />
-      )}
+  function closeMobileMenu() {
+    setMobileMenu(false);
+  }
 
-      {/* Sidebar */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col
-        border-r border-slate-200 bg-white transition-transform
-        lg:translate-x-0
-        ${mobileMenu ? "translate-x-0" : "-translate-x-full"}`}
-      >
-        <div className="flex h-20 items-center justify-between border-b px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white">
-              <ShieldCheck size={23} />
-            </div>
+  function renderNavigation(isMobile = false) {
+    return navigation.map((group) => (
+      <div key={group.section} className="sidebar-section">
+        <p
+          className={`sidebar-section-title ${
+            collapsed && !isMobile ? "sidebar-section-hidden" : ""
+          }`}
+        >
+          {group.section}
+        </p>
 
-            <div>
-              <h1 className="text-lg font-bold tracking-tight">
-                ReviewGuard
-              </h1>
-              <p className="text-xs text-slate-500">
-                Product Intelligence
-              </p>
-            </div>
+        <div className="sidebar-links">
+          {group.items.map((item) => {
+            const Icon = item.icon;
+
+            return (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                end={item.end}
+                onClick={isMobile ? closeMobileMenu : undefined}
+                title={collapsed && !isMobile ? item.name : undefined}
+                className={({ isActive }) =>
+                  `sidebar-link ${isActive ? "sidebar-link-active" : ""}`
+                }
+              >
+                <Icon size={19} strokeWidth={1.9} />
+
+                {(!collapsed || isMobile) && (
+                  <>
+                    <span className="sidebar-link-label">
+                      {item.name}
+                    </span>
+
+                    {item.badge && (
+                      <span className="sidebar-ai-badge">
+                        {item.badge}
+                      </span>
+                    )}
+                  </>
+                )}
+
+                {collapsed && !isMobile && (
+                  <span className="sidebar-tooltip">
+                    {item.name}
+                  </span>
+                )}
+              </NavLink>
+            );
+          })}
+        </div>
+      </div>
+    ));
+  }
+
+  const sidebarContent = (isMobile = false) => (
+    <>
+      <div className="sidebar-brand">
+        <div className="brand-mark">
+          <ShieldCheck size={25} strokeWidth={2.2} />
+        </div>
+
+        {(!collapsed || isMobile) && (
+          <div className="brand-details">
+            <h1>ReviewGuard</h1>
+            <p>AI INTELLIGENCE</p>
           </div>
+        )}
 
+        {isMobile && (
           <button
-            className="lg:hidden"
-            onClick={() => setMobileMenu(false)}
+            className="sidebar-close-button"
+            onClick={closeMobileMenu}
+            aria-label="Close navigation"
           >
-            <X size={20} />
+            <X size={21} />
           </button>
-        </div>
+        )}
+      </div>
 
-        <div className="px-4 py-6">
-          <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Workspace
-          </p>
+      <div className="sidebar-navigation">
+        {renderNavigation(isMobile)}
+      </div>
 
-          <nav className="space-y-1">
-            {navigation.map((item) => {
-              const Icon = item.icon;
+      <div className="sidebar-bottom">
+        <div
+          className={`sidebar-workspace ${
+            collapsed && !isMobile ? "sidebar-workspace-collapsed" : ""
+          }`}
+        >
+          <Building2 size={18} />
 
-              return (
-                <NavLink
-                  key={item.path}
-                  to={item.path}
-                  end={item.path === "/"}
-                  onClick={() => setMobileMenu(false)}
-                  className={({ isActive }) =>
-                    `flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium transition ${
-                      isActive
-                        ? "bg-indigo-50 text-indigo-700"
-                        : "text-slate-600 hover:bg-slate-100"
-                    }`
-                  }
-                >
-                  <Icon size={19} />
-                  {item.name}
-                </NavLink>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="mt-auto border-t p-4">
-          <div className="rounded-xl bg-slate-50 p-3">
-            <div className="flex items-center gap-2">
-              <Building2 size={17} className="text-slate-500" />
-              <span className="text-xs font-semibold text-slate-600">
-                Current workspace
-              </span>
+          {(!collapsed || isMobile) && (
+            <div className="sidebar-workspace-details">
+              <span>ACTIVE WORKSPACE</span>
+              <strong title={selectedOrganization?.name}>
+                {selectedOrganization?.name || "No organization"}
+              </strong>
             </div>
-
-            <p className="mt-2 truncate text-sm font-semibold">
-              {selectedOrganization?.name || "No organization"}
-            </p>
-          </div>
-
-          <p className="mt-4 text-center text-xs text-slate-400">
-            ReviewGuard AI · Development
-          </p>
+          )}
         </div>
+
+        <button
+          onClick={openOrganizationForm}
+          className="sidebar-add-workspace"
+          title="Add organization"
+        >
+          <Plus size={18} />
+
+          {(!collapsed || isMobile) && (
+            <span>Add organization</span>
+          )}
+        </button>
+
+        {!isMobile && (
+          <button
+            className="sidebar-collapse-button"
+            onClick={() => setCollapsed((current) => !current)}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            {collapsed ? (
+              <PanelLeftOpen size={17} />
+            ) : (
+              <PanelLeftClose size={17} />
+            )}
+
+            {!collapsed && <span>Collapse sidebar</span>}
+          </button>
+        )}
+      </div>
+    </>
+  );
+
+  return (
+    <div
+      className={`app-shell ${
+        collapsed ? "app-shell-collapsed" : ""
+      }`}
+    >
+      {/* Desktop sidebar */}
+
+      <aside className="app-sidebar desktop-sidebar">
+        {sidebarContent(false)}
       </aside>
 
-      {/* Main content */}
-      <div className="min-h-screen lg:pl-64">
+      {/* Mobile sidebar */}
 
+      <AnimatePresence>
+        {mobileMenu && (
+          <>
+            <motion.div
+              className="mobile-sidebar-overlay"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={closeMobileMenu}
+            />
+
+            <motion.aside
+              className="app-sidebar mobile-sidebar"
+              initial={{ x: -280 }}
+              animate={{ x: 0 }}
+              exit={{ x: -280 }}
+              transition={{ duration: 0.25, ease: "easeInOut" }}
+            >
+              {sidebarContent(true)}
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
+
+      {/* Main application */}
+
+      <div className="app-main">
         {/* Header */}
-        <header className="sticky top-0 z-30 flex min-h-20 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-8">
-          <div className="flex items-center gap-3">
+
+        <header className="app-header">
+          <div className="header-left">
             <button
-              className="rounded-lg p-2 hover:bg-slate-100 lg:hidden"
+              className="header-icon-button mobile-menu-button"
               onClick={() => setMobileMenu(true)}
+              aria-label="Open navigation"
             >
               <Menu size={21} />
             </button>
 
-            <div>
-              <h2 className="text-base font-semibold">
-                ReviewGuard AI
-              </h2>
-              <p className="hidden text-xs text-slate-500 sm:block">
-                Review Intelligence Platform
-              </p>
+            <div className="header-page-info">
+              <h2>{pageInfo.title}</h2>
+              <p>{pageInfo.description}</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <select
-              value={selectedOrganization?.id || ""}
-              onChange={handleOrganizationChange}
-              className="max-w-40 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 sm:max-w-52"
-            >
-              <option value="" disabled>
-                Select organization
-              </option>
+          <div className="header-actions">
+            {/* Workspace selector */}
 
-              {organizations.map((organization) => (
-                <option
-                  key={organization.id}
-                  value={organization.id}
-                >
-                  {organization.name}
+            <div className="header-workspace">
+              <Building2 size={17} />
+
+              <select
+                aria-label="Select workspace"
+                value={selectedOrganization?.id || ""}
+                onChange={handleOrganizationChange}
+              >
+                <option value="" disabled>
+                  Select organization
                 </option>
-              ))}
-            </select>
 
-            <span className="hidden text-sm text-slate-600 xl:inline">{user?.full_name}</span>
-            <button
-              onClick={handleLogout}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-            >
-              Sign out
-            </button>
-            <button
-              onClick={() => {
-                setError("");
-                setShowOrganizationForm(true);
-              }}
-              className="flex items-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-            >
-              <Plus size={17} />
-              <span className="hidden sm:inline">
-                Add organization
-              </span>
-            </button>
+                {organizations.map((organization) => (
+                  <option
+                    key={organization.id}
+                    value={organization.id}
+                  >
+                    {organization.name}
+                  </option>
+                ))}
+              </select>
+
+              <ChevronDown size={15} />
+            </div>
+
+            {/* Theme */}
+
+            <ThemeToggle compact />
+
+            {/* Profile */}
+
+            <div className="header-profile-wrapper">
+              <button
+                className="header-profile"
+                onClick={() => setShowProfileMenu((current) => !current)}
+                aria-expanded={showProfileMenu}
+              >
+                <div className="profile-avatar">
+                  {getInitials(user?.full_name)}
+                </div>
+
+                <div className="header-profile-details">
+                  <strong>{user?.full_name || "User"}</strong>
+                  <span>Business account</span>
+                </div>
+
+                <ChevronDown size={15} />
+              </button>
+
+              <AnimatePresence>
+                {showProfileMenu && (
+                  <motion.div
+                    className="profile-dropdown"
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 8 }}
+                    transition={{ duration: 0.15 }}
+                  >
+                    <div className="profile-dropdown-heading">
+                      <strong>{user?.full_name}</strong>
+                      <span>{user?.email}</span>
+                    </div>
+
+                    <button
+                      onClick={() => {
+                        setShowProfileMenu(false);
+                        navigate("/profile");
+                      }}
+                    >
+                      <CircleUserRound size={17} />
+                      My profile
+                    </button>
+
+                    <button
+                      className="profile-logout"
+                      onClick={handleLogout}
+                    >
+                      <LogOut size={17} />
+                      Sign out
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           </div>
         </header>
 
-        {/* Organization creation */}
+        {/* Page content */}
+
+        <main className="app-content">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={location.pathname}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -5 }}
+              transition={{ duration: 0.2 }}
+            >
+              <Outlet context={{ selectedOrganization }} />
+            </motion.div>
+          </AnimatePresence>
+        </main>
+      </div>
+
+      {/* Organization creation modal */}
+
+      <AnimatePresence>
         {showOrganizationForm && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
-            <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-              <div className="mb-5 flex items-center justify-between">
-                <h3 className="text-lg font-bold">
-                  Create organization
-                </h3>
+          <motion.div
+            className="app-modal-overlay"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) {
+                setShowOrganizationForm(false);
+              }
+            }}
+          >
+            <motion.div
+              className="app-modal"
+              initial={{ opacity: 0, y: 20, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 15, scale: 0.97 }}
+            >
+              <div className="app-modal-heading">
+                <div className="app-modal-icon">
+                  <Building2 size={22} />
+                </div>
 
                 <button
+                  className="header-icon-button"
                   onClick={() => setShowOrganizationForm(false)}
-                  className="rounded-lg p-2 hover:bg-slate-100"
+                  aria-label="Close modal"
                 >
                   <X size={19} />
                 </button>
               </div>
 
+              <h3>Create organization</h3>
+
+              <p className="app-modal-description">
+                Set up a new workspace to manage products and customer reviews.
+              </p>
+
               <form onSubmit={createOrganization}>
-                <label className="mb-2 block text-sm font-medium">
+                <label className="app-modal-label">
                   Organization name
+
+                  <input
+                    className="app-input"
+                    value={organizationName}
+                    onChange={(event) =>
+                      setOrganizationName(event.target.value)
+                    }
+                    placeholder="Enter organization name"
+                    required
+                    minLength={2}
+                    maxLength={200}
+                    autoFocus
+                  />
                 </label>
 
-                <input
-                  value={organizationName}
-                  onChange={(e) =>
-                    setOrganizationName(e.target.value)
-                  }
-                  placeholder="Enter organization name"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-3 outline-none focus:border-indigo-500"
-                  required
-                  minLength={2}
-                />
-
                 {error && (
-                  <p className="mt-2 text-sm text-red-600">
+                  <p className="app-modal-error" role="alert">
                     {error}
                   </p>
                 )}
 
-                <div className="mt-6 flex justify-end gap-3">
+                <div className="app-modal-actions">
                   <button
                     type="button"
+                    className="app-button-secondary"
                     onClick={() => setShowOrganizationForm(false)}
-                    className="rounded-lg border px-4 py-2 text-sm"
                   >
                     Cancel
                   </button>
 
                   <button
                     type="submit"
+                    className="app-button-primary"
                     disabled={saving}
-                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
                   >
-                    {saving ? "Creating..." : "Create"}
+                    {saving ? "Creating..." : "Create workspace"}
                   </button>
                 </div>
               </form>
-            </div>
-          </div>
+            </motion.div>
+          </motion.div>
         )}
-
-        <main className="mx-auto max-w-7xl p-4 sm:p-8">
-          <Outlet context={{ selectedOrganization }} />
-        </main>
-      </div>
+      </AnimatePresence>
     </div>
   );
 }

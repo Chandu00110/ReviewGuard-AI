@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   getDashboardAnalytics,
@@ -22,45 +22,248 @@ import {
   Line,
 } from "recharts";
 
+import {
+  Activity,
+  AlertTriangle,
+  ArrowDownToLine,
+  BarChart3,
+  CheckCircle2,
+  Clock3,
+  FileSpreadsheet,
+  Layers3,
+  MessageSquareText,
+  Package,
+  RefreshCw,
+  ShieldAlert,
+  Sparkles,
+  Star,
+  TrendingUp,
+  UploadCloud,
+  X,
+} from "lucide-react";
 
-const COLORS = {
-  positive: "#16a34a",
-  negative: "#dc2626",
-  neutral: "#eab308",
+import { motion, AnimatePresence } from "framer-motion";
+
+// import { useTheme } from "../context/ThemeContext";
+
+/* ==========================================
+   CONSTANTS
+========================================== */
+
+const SENTIMENT_COLORS = {
+  positive: "#16b98a",
+  negative: "#f06476",
+  neutral: "#e9ae45",
 };
 
-function StatCard({ title, value, description }) {
+const RISK_COLORS = {
+  low: "#16b98a",
+  medium: "#e9ae45",
+  high: "#f06476",
+};
+
+const CHART_TOOLTIP_STYLE = {
+  backgroundColor: "var(--surface)",
+  border: "1px solid var(--border)",
+  borderRadius: "12px",
+  color: "var(--text-primary)",
+  boxShadow: "var(--shadow-md)",
+  fontSize: "12px",
+};
+
+/* ==========================================
+   FORMATTERS
+========================================== */
+
+function formatNumber(value) {
+  return Number(value || 0).toLocaleString("en-IN");
+}
+
+function formatDate(value) {
+  if (!value) return "—";
+
+  const date = new Date(`${value}T00:00:00`);
+
+  if (Number.isNaN(date.getTime())) return value;
+
+  return date.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+  });
+}
+
+function getSeverityClass(severity) {
+  const value = String(severity || "").toLowerCase();
+
+  if (value === "high") return "dashboard-severity-high";
+  if (value === "medium") return "dashboard-severity-medium";
+
+  return "dashboard-severity-low";
+}
+
+/* ==========================================
+   REUSABLE SECTION HEADER
+========================================== */
+
+function SectionHeading({
+  icon: Icon,
+  title,
+  subtitle,
+  action,
+}) {
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-      <p className="text-sm font-medium text-gray-500">
-        {title}
-      </p>
+    <div className="dashboard-section-heading">
+      <div className="dashboard-section-title-group">
+        {Icon && (
+          <div className="dashboard-section-icon">
+            <Icon size={19} />
+          </div>
+        )}
 
-      <h2 className="mt-2 text-3xl font-bold text-gray-900">
-        {value ?? 0}
-      </h2>
+        <div>
+          <h2>{title}</h2>
+          {subtitle && <p>{subtitle}</p>}
+        </div>
+      </div>
 
-      <p className="mt-2 text-xs text-gray-500">
-        {description}
-      </p>
+      {action}
     </div>
   );
 }
 
+/* ==========================================
+   KPI CARD
+========================================== */
+
+function StatCard({
+  title,
+  value,
+  description,
+  icon: Icon,
+  tone,
+  index,
+}) {
+  const toneClass = `dashboard-stat-${tone}`;
+
+  return (
+    <motion.article
+      className={`dashboard-stat-card ${toneClass}`}
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{
+        duration: 0.35,
+        delay: index * 0.07,
+      }}
+      whileHover={{
+        y: -4,
+        transition: { duration: 0.18 },
+      }}
+    >
+      <div className="dashboard-stat-top">
+        <span className="dashboard-stat-title">{title}</span>
+
+        <div className="dashboard-stat-icon">
+          <Icon size={20} strokeWidth={1.9} />
+        </div>
+      </div>
+
+      <div className="dashboard-stat-value">
+        {formatNumber(value)}
+      </div>
+
+      <div className="dashboard-stat-description">
+        {description}
+      </div>
+    </motion.article>
+  );
+}
+
+/* ==========================================
+   LOADING SKELETON
+========================================== */
+
+function DashboardSkeleton() {
+  return (
+    <div className="dashboard-page">
+      <div className="dashboard-skeleton dashboard-skeleton-heading" />
+
+      <div className="dashboard-stats-grid">
+        {[1, 2, 3, 4].map((item) => (
+          <div
+            key={item}
+            className="dashboard-skeleton dashboard-skeleton-card"
+          />
+        ))}
+      </div>
+
+      <div className="dashboard-charts-grid">
+        {[1, 2].map((item) => (
+          <div
+            key={item}
+            className="dashboard-skeleton dashboard-skeleton-chart"
+          />
+        ))}
+      </div>
+
+      <div className="dashboard-skeleton dashboard-skeleton-chart" />
+      <div className="dashboard-skeleton dashboard-skeleton-chart" />
+    </div>
+  );
+}
+
+/* ==========================================
+   EMPTY STATE
+========================================== */
+
+function ChartEmptyState({ message }) {
+  return (
+    <div className="dashboard-empty-chart">
+      <div className="dashboard-empty-icon">
+        <BarChart3 size={25} />
+      </div>
+
+      <p>{message}</p>
+    </div>
+  );
+}
+
+/* ==========================================
+   CSV IMPORT COMPONENT
+========================================== */
 
 function CSVUpload({ organizationId, onImported }) {
+  const inputRef = useRef(null);
 
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
+  const [dragging, setDragging] = useState(false);
 
-  const handleUpload = async (event) => {
+  function selectFile(selectedFile) {
+    setError("");
+    setResult(null);
 
+    if (!selectedFile) return;
+
+    const isCSV =
+      selectedFile.name.toLowerCase().endsWith(".csv") ||
+      selectedFile.type === "text/csv";
+
+    if (!isCSV) {
+      setFile(null);
+      setError("Please select a valid CSV file.");
+      return;
+    }
+
+    setFile(selectedFile);
+  }
+
+  async function handleUpload(event) {
     event.preventDefault();
 
     if (!file) {
-      setError("Please select a CSV file.");
+      setError("Please select a CSV file first.");
       return;
     }
 
@@ -69,581 +272,976 @@ function CSVUpload({ organizationId, onImported }) {
     setResult(null);
 
     try {
-
-      const data = await uploadReviewsCSV(
+      const response = await uploadReviewsCSV(
         organizationId,
         file
       );
 
-      setResult(data);
+      setResult(response);
       setFile(null);
 
-      event.target.reset();
-
-      if (onImported) {
-        onImported();
+      if (inputRef.current) {
+        inputRef.current.value = "";
       }
 
+      if (onImported) {
+        await onImported();
+      }
     } catch (err) {
-
       setError(
         err.response?.data?.detail ||
         "CSV upload failed. Please try again."
       );
-
     } finally {
       setLoading(false);
     }
-  };
+  }
 
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+    <section className="dashboard-panel dashboard-import-panel">
+      <SectionHeading
+        icon={FileSpreadsheet}
+        title="Import customer reviews"
+        subtitle="Add reviews to your workspace using a CSV file."
+      />
 
-      <h3 className="text-lg font-semibold text-gray-900">
-        Import Reviews
-      </h3>
-
-      <p className="mt-1 text-sm text-gray-500">
-        Upload a CSV file to import product reviews.
-      </p>
-
-      <form onSubmit={handleUpload} className="mt-4 space-y-4">
-
-        <input
-          type="file"
-          accept=".csv,text/csv"
-          onChange={(event) =>
-            setFile(event.target.files?.[0] || null)
-          }
-          className="block w-full rounded-lg border border-gray-300 p-2 text-sm"
-        />
-
-        <button
-          type="submit"
-          disabled={loading || !file}
-          className="rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+      <form onSubmit={handleUpload}>
+        <div
+          className={`dashboard-upload-zone ${
+            dragging ? "dashboard-upload-dragging" : ""
+          }`}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            selectFile(event.dataTransfer.files?.[0]);
+          }}
         >
-          {loading ? "Uploading..." : "Upload CSV"}
-        </button>
-
-      </form>
-
-      {error && (
-        <p className="mt-3 text-sm text-red-600">
-          {error}
-        </p>
-      )}
-
-      {result && (
-        <div className="mt-4 rounded-lg bg-gray-50 p-4">
-
-          <h4 className="font-semibold text-gray-800">
-            Import completed
-          </h4>
-
-          <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
-
-            <p className="text-sm">
-              Total:
-              <strong className="ml-1">
-                {result.total_rows}
-              </strong>
-            </p>
-
-            <p className="text-sm text-green-700">
-              Successful:
-              <strong className="ml-1">
-                {result.successful_rows}
-              </strong>
-            </p>
-
-            <p className="text-sm text-red-600">
-              Failed:
-              <strong className="ml-1">
-                {result.failed_rows}
-              </strong>
-            </p>
-
-            <p className="text-sm">
-              Status:
-              <strong className="ml-1">
-                {result.status}
-              </strong>
-            </p>
-
+          <div className="dashboard-upload-icon">
+            <UploadCloud size={29} />
           </div>
 
-          {result.errors?.length > 0 && (
-            <div className="mt-4">
+          <h3>Drop your CSV file here</h3>
 
-              <h5 className="text-sm font-semibold text-red-700">
-                Failed rows
-              </h5>
+          <p>
+            Or browse your computer to select a file.
+          </p>
 
-              <div className="mt-2 max-h-40 overflow-y-auto">
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".csv,text/csv"
+            className="dashboard-file-input"
+            onChange={(event) =>
+              selectFile(event.target.files?.[0])
+            }
+          />
+
+          <button
+            type="button"
+            className="dashboard-browse-button"
+            onClick={() => inputRef.current?.click()}
+          >
+            Browse files
+          </button>
+
+          <span className="dashboard-upload-hint">
+            CSV files only
+          </span>
+        </div>
+
+        {file && (
+          <div className="dashboard-selected-file">
+            <div className="dashboard-selected-file-icon">
+              <FileSpreadsheet size={20} />
+            </div>
+
+            <div className="dashboard-selected-file-details">
+              <strong>{file.name}</strong>
+              <span>
+                {(file.size / 1024).toFixed(1)} KB
+              </span>
+            </div>
+
+            <button
+              type="button"
+              className="dashboard-remove-file"
+              onClick={() => {
+                setFile(null);
+                if (inputRef.current) inputRef.current.value = "";
+              }}
+              aria-label="Remove selected file"
+            >
+              <X size={18} />
+            </button>
+          </div>
+        )}
+
+        {error && (
+          <div className="dashboard-upload-error" role="alert">
+            <AlertTriangle size={17} />
+            {error}
+          </div>
+        )}
+
+        <div className="dashboard-upload-footer">
+          <p>
+            Uploading reviews will update your workspace analytics.
+          </p>
+
+          <button
+            type="submit"
+            disabled={!file || loading}
+            className="app-button-primary"
+          >
+            {loading ? (
+              <>
+                <RefreshCw size={16} className="animate-spin" />
+                Uploading...
+              </>
+            ) : (
+              <>
+                <ArrowDownToLine size={16} />
+                Upload reviews
+              </>
+            )}
+          </button>
+        </div>
+      </form>
+
+      <AnimatePresence>
+        {result && (
+          <motion.div
+            className="dashboard-import-result"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+          >
+            <div className="dashboard-import-result-heading">
+              <CheckCircle2 size={20} />
+              <strong>Import completed</strong>
+            </div>
+
+            <div className="dashboard-import-result-grid">
+              <div>
+                <span>Total rows</span>
+                <strong>{formatNumber(result.total_rows)}</strong>
+              </div>
+
+              <div>
+                <span>Successful</span>
+                <strong className="dashboard-result-success">
+                  {formatNumber(result.successful_rows)}
+                </strong>
+              </div>
+
+              <div>
+                <span>Failed</span>
+                <strong className="dashboard-result-danger">
+                  {formatNumber(result.failed_rows)}
+                </strong>
+              </div>
+
+              <div>
+                <span>Status</span>
+                <strong>{result.status || "Completed"}</strong>
+              </div>
+            </div>
+
+            {result.errors?.length > 0 && (
+              <div className="dashboard-import-errors">
+                <strong>Rows that could not be imported</strong>
 
                 {result.errors.map((item, index) => (
-                  <p
-                    key={index}
-                    className="mb-1 text-xs text-red-600"
-                  >
+                  <p key={`${item.row}-${index}`}>
                     Row {item.row}: {item.error}
                   </p>
                 ))}
-
               </div>
-
-            </div>
-          )}
-
-        </div>
-      )}
-
-    </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </section>
   );
 }
 
+/* ==========================================
+   MAIN DASHBOARD
+========================================== */
 
 export default function Dashboard({ organizationId }) {
+  // const { theme } = useTheme();
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
-  const fetchAnalytics = async () => {
 
+  const fetchAnalytics = useCallback(async (isRefresh = false) => {
     if (!organizationId) {
-      setLoading(false);
       setData(null);
+      setLoading(false);
+      setRefreshing(false);
       return;
     }
 
-    try {
-
+    if (isRefresh) {
+      setRefreshing(true);
+    } else {
       setLoading(true);
-      setError("");
+    }
 
+    setError("");
+
+    try {
       const response = await getDashboardAnalytics(
         organizationId
       );
 
       setData(response);
-
     } catch (err) {
-
       setError(
         err.response?.data?.detail ||
-        "Unable to load analytics."
+        "Unable to load dashboard analytics."
       );
-
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, [organizationId]);
 
   useEffect(() => {
     fetchAnalytics();
-  }, [organizationId]);
+
+    // The callback depends on the selected workspace.
+  }, [fetchAnalytics]);
+
+  const overview = data?.overview || {};
+
+  const sentimentData = useMemo(
+    () =>
+      (data?.sentiment_distribution || []).filter(
+        (item) => Number(item.count) > 0
+      ),
+    [data]
+  );
+
+  const riskData = useMemo(
+    () => data?.risk_distribution || [],
+    [data]
+  );
+
+  const reviewTrends = useMemo(
+    () => data?.review_trends || [],
+    [data]
+  );
+
+  const productPerformance = useMemo(
+    () => data?.product_performance || [],
+    [data]
+  );
+
+  const topIssues = useMemo(
+    () => data?.top_issues || [],
+    [data]
+  );
+
+  const analyzedPercentage =
+    Number(overview.total_reviews) > 0
+      ? Math.min(
+          100,
+          (Number(overview.analyzed_reviews || 0) /
+            Number(overview.total_reviews)) *
+            100
+        )
+      : 0;
 
   if (!organizationId) {
     return (
-      <div className="rounded-xl border bg-white p-8 text-center">
-        <h2 className="text-lg font-semibold">
-          Select an organization
-        </h2>
-        <p className="mt-2 text-sm text-gray-500">
-          Select an organization to view its analytics.
-        </p>
+      <div className="dashboard-page">
+        <div className="dashboard-panel dashboard-no-workspace">
+          <div className="dashboard-empty-icon">
+            <Layers3 size={30} />
+          </div>
+
+          <h2>Select a workspace</h2>
+
+          <p>
+            Choose an organization from the top navigation
+            to view its business analytics.
+          </p>
+        </div>
       </div>
     );
   }
 
   if (loading) {
+    return <DashboardSkeleton />;
+  }
+
+  if (error && !data) {
     return (
-      <div className="p-8 text-center text-gray-500">
-        Loading analytics...
+      <div className="dashboard-page">
+        <div className="dashboard-panel dashboard-error-panel">
+          <div className="dashboard-error-icon">
+            <AlertTriangle size={25} />
+          </div>
+
+          <h2>Unable to load analytics</h2>
+          <p>{error}</p>
+
+          <button
+            className="app-button-primary"
+            onClick={() => fetchAnalytics()}
+          >
+            <RefreshCw size={16} />
+            Try again
+          </button>
+        </div>
       </div>
     );
   }
-
-  if (error) {
-    return (
-      <div className="rounded-lg bg-red-50 p-5 text-red-700">
-        {error}
-        <button
-          onClick={fetchAnalytics}
-          className="ml-3 font-semibold underline"
-        >
-          Retry
-        </button>
-      </div>
-    );
-  }
-
-  const overview = data?.overview || {};
-
-  const sentimentData = (
-    data?.sentiment_distribution || []
-  ).filter((item) => item.count > 0);
-
-  const riskData = (
-    data?.risk_distribution || []
-  );
 
   return (
+    <div className="dashboard-page">
 
-    <div className="space-y-6">
+      {/* WELCOME HEADER */}
 
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">
-          Analytics Dashboard
-        </h1>
+      <motion.section
+        className="dashboard-welcome"
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35 }}
+      >
+        <div className="dashboard-welcome-content">
+          <div className="dashboard-eyebrow">
+            <Sparkles size={14} />
+            BUSINESS INTELLIGENCE
+          </div>
 
-        <p className="mt-1 text-sm text-gray-500">
-          Review performance and product insights.
-        </p>
-      </div>
+          <h1>
+            Your business, <span>at a glance.</span>
+          </h1>
 
-      {/* Overview cards */}
+          <p>
+            Monitor customer sentiment, discover product
+            problems and understand what your customers think.
+          </p>
+        </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="dashboard-welcome-actions">
+          <button
+            className="dashboard-refresh-button"
+            onClick={() => fetchAnalytics(true)}
+            disabled={refreshing}
+          >
+            <RefreshCw
+              size={16}
+              className={refreshing ? "animate-spin" : ""}
+            />
+            {refreshing ? "Refreshing..." : "Refresh data"}
+          </button>
+        </div>
+      </motion.section>
 
+      {/* NON-BLOCKING ERROR */}
+
+      {error && data && (
+        <div className="dashboard-inline-error" role="alert">
+          <AlertTriangle size={17} />
+          {error}
+        </div>
+      )}
+
+      {/* KPI CARDS */}
+
+      <section className="dashboard-stats-grid">
         <StatCard
           title="Total Products"
           value={overview.total_products}
-          description="Products in this organization"
+          description="Products in your workspace"
+          icon={Package}
+          tone="purple"
+          index={0}
         />
 
         <StatCard
           title="Total Reviews"
           value={overview.total_reviews}
-          description="Reviews stored in the system"
+          description="Customer reviews collected"
+          icon={MessageSquareText}
+          tone="blue"
+          index={1}
         />
 
         <StatCard
           title="Analysed Reviews"
           value={overview.analyzed_reviews}
-          description="Reviews with completed sentiment analysis"
+          description="Completed sentiment analyses"
+          icon={Activity}
+          tone="green"
+          index={2}
         />
 
         <StatCard
           title="High-Risk Reviews"
           value={overview.suspicious_reviews}
           description="Reviews classified as high risk"
+          icon={ShieldAlert}
+          tone="red"
+          index={3}
         />
+      </section>
 
-      </div>
+      {/* ANALYSIS COVERAGE */}
 
-      {/* Sentiment and risk charts */}
+      <motion.section
+        className="dashboard-panel dashboard-coverage-panel"
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.15 }}
+      >
+        <div className="dashboard-coverage-heading">
+          <div>
+            <div className="dashboard-coverage-title">
+              <TrendingUp size={19} />
+              Review analysis coverage
+            </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <p>
+              Percentage of reviews with completed sentiment analysis.
+            </p>
+          </div>
 
-        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <strong>{analyzedPercentage.toFixed(1)}%</strong>
+        </div>
 
-          <h3 className="font-semibold text-gray-900">
-            Sentiment Distribution
-          </h3>
+        <div className="dashboard-progress-track">
+          <motion.div
+            className="dashboard-progress-fill"
+            initial={{ width: 0 }}
+            animate={{ width: `${analyzedPercentage}%` }}
+            transition={{ duration: 0.8, ease: "easeOut" }}
+          />
+        </div>
 
-          <p className="mt-1 text-sm text-gray-500">
-            Distribution of completed sentiment analyses.
-          </p>
+        <div className="dashboard-coverage-footer">
+          <span>
+            {formatNumber(overview.analyzed_reviews)} analysed
+          </span>
 
-          <div className="mt-4 h-72">
+          <span>
+            {formatNumber(
+              overview.unanalysed_reviews ??
+              Math.max(
+                Number(overview.total_reviews || 0) -
+                Number(overview.analyzed_reviews || 0),
+                0
+              )
+            )}{" "}
+            pending analysis
+          </span>
+        </div>
+      </motion.section>
 
-            {sentimentData.length ? (
+      {/* SENTIMENT + RISK CHARTS */}
 
+      <section className="dashboard-charts-grid">
+
+        {/* SENTIMENT */}
+
+        <motion.article
+          className="dashboard-panel dashboard-chart-panel"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.2 }}
+        >
+          <SectionHeading
+            icon={Activity}
+            title="Customer sentiment"
+            subtitle="Distribution of completed sentiment analyses."
+          />
+
+          {sentimentData.length > 0 ? (
+            <div className="dashboard-pie-wrapper">
               <ResponsiveContainer width="100%" height="100%">
-
                 <PieChart>
-
                   <Pie
                     data={sentimentData}
                     dataKey="count"
                     nameKey="sentiment"
                     cx="50%"
                     cy="50%"
-                    outerRadius={95}
-                    label={({ name, percent }) =>
-                      `${name}: ${(percent * 100).toFixed(0)}%`
-                    }
+                    innerRadius={67}
+                    outerRadius={94}
+                    paddingAngle={4}
+                    cornerRadius={5}
+                    stroke="none"
+                    animationDuration={900}
                   >
-
                     {sentimentData.map((item) => (
                       <Cell
                         key={item.sentiment}
-                        fill={COLORS[item.sentiment] || "#64748b"}
+                        fill={
+                          SENTIMENT_COLORS[item.sentiment] ||
+                          "#858ba0"
+                        }
                       />
                     ))}
-
                   </Pie>
 
-                  <Tooltip />
-                  <Legend />
+                  <Tooltip
+                    contentStyle={CHART_TOOLTIP_STYLE}
+                    formatter={(value, name) => [
+                      formatNumber(value),
+                      String(name).charAt(0).toUpperCase() +
+                        String(name).slice(1),
+                    ]}
+                  />
 
+                  <Legend
+                    verticalAlign="bottom"
+                    iconType="circle"
+                    iconSize={8}
+                    formatter={(value) => (
+                      <span className="dashboard-chart-legend">
+                        {String(value).charAt(0).toUpperCase() +
+                          String(value).slice(1)}
+                      </span>
+                    )}
+                  />
                 </PieChart>
-
               </ResponsiveContainer>
 
-            ) : (
-              <div className="flex h-full items-center justify-center text-sm text-gray-500">
-                No sentiment analysis data available.
+              <div className="dashboard-pie-center">
+                <strong>{formatNumber(overview.analyzed_reviews)}</strong>
+                <span>Analysed</span>
               </div>
+            </div>
+          ) : (
+            <ChartEmptyState message="No completed sentiment analyses are available yet." />
+          )}
+
+          <div className="dashboard-sentiment-list">
+            {["positive", "neutral", "negative"].map((sentiment) => {
+              const item = sentimentData.find(
+                (entry) => entry.sentiment === sentiment
+              );
+
+              return (
+                <div
+                  className="dashboard-sentiment-item"
+                  key={sentiment}
+                >
+                  <span
+                    className="dashboard-sentiment-dot"
+                    style={{
+                      background: SENTIMENT_COLORS[sentiment],
+                    }}
+                  />
+
+                  <span className="dashboard-sentiment-name">
+                    {sentiment}
+                  </span>
+
+                  <strong>
+                    {formatNumber(item?.count || 0)}
+                  </strong>
+
+                  <span>
+                    {Number(item?.percentage || 0).toFixed(1)}%
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </motion.article>
+
+        {/* RISK */}
+
+        <motion.article
+          className="dashboard-panel dashboard-chart-panel"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.27 }}
+        >
+          <SectionHeading
+            icon={ShieldAlert}
+            title="Suspicious review risk"
+            subtitle="Distribution of completed risk assessments."
+          />
+
+          <div className="dashboard-bar-chart">
+            {riskData.some((item) => Number(item.count) > 0) ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={riskData}
+                  margin={{
+                    top: 15,
+                    right: 12,
+                    left: -18,
+                    bottom: 4,
+                  }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke="var(--border)"
+                  />
+
+                  <XAxis
+                    dataKey="risk_level"
+                    tick={{
+                      fill: "var(--text-secondary)",
+                      fontSize: 11,
+                    }}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(value) =>
+                      String(value).charAt(0).toUpperCase() +
+                      String(value).slice(1)
+                    }
+                  />
+
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{
+                      fill: "var(--text-muted)",
+                      fontSize: 10,
+                    }}
+                    tickLine={false}
+                    axisLine={false}
+                  />
+
+                  <Tooltip
+                    contentStyle={CHART_TOOLTIP_STYLE}
+                    cursor={{
+                      fill: "var(--bg-tertiary)",
+                    }}
+                    formatter={(value) => [
+                      formatNumber(value),
+                      "Reviews",
+                    ]}
+                  />
+
+                  <Bar
+                    dataKey="count"
+                    radius={[7, 7, 0, 0]}
+                    maxBarSize={52}
+                    animationDuration={850}
+                  >
+                    {riskData.map((item) => (
+                      <Cell
+                        key={item.risk_level}
+                        fill={
+                          RISK_COLORS[item.risk_level] ||
+                          "#858ba0"
+                        }
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <ChartEmptyState message="No completed risk assessments are available yet." />
             )}
-
           </div>
 
-        </div>
+          <div className="dashboard-risk-summary">
+            {["low", "medium", "high"].map((level) => {
+              const item = riskData.find(
+                (entry) => entry.risk_level === level
+              );
 
+              return (
+                <div
+                  className="dashboard-risk-item"
+                  key={level}
+                >
+                  <span
+                    className="dashboard-sentiment-dot"
+                    style={{ background: RISK_COLORS[level] }}
+                  />
 
-        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+                  <span>{level} risk</span>
 
-          <h3 className="font-semibold text-gray-900">
-            Suspicious Review Risk
-          </h3>
+                  <strong>
+                    {formatNumber(item?.count || 0)}
+                  </strong>
+                </div>
+              );
+            })}
+          </div>
+        </motion.article>
+      </section>
 
-          <p className="mt-1 text-sm text-gray-500">
-            Distribution of completed risk assessments.
-          </p>
+      {/* REVIEW TRENDS */}
 
-          <div className="mt-4 h-72">
+      <motion.section
+        className="dashboard-panel dashboard-trend-panel"
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.32 }}
+      >
+        <SectionHeading
+          icon={TrendingUp}
+          title="Review activity"
+          subtitle="Customer reviews created over the last 30 days."
+        />
 
+        <div className="dashboard-trend-chart">
+          {reviewTrends.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
-
-              <BarChart data={riskData}>
-
-                <CartesianGrid strokeDasharray="3 3" />
-
-                <XAxis dataKey="risk_level" />
-
-                <YAxis allowDecimals={false} />
-
-                <Tooltip />
-
-                <Bar
-                  dataKey="count"
-                  fill="#6366f1"
-                  radius={[5, 5, 0, 0]}
+              <LineChart
+                data={reviewTrends}
+                margin={{
+                  top: 15,
+                  right: 15,
+                  left: -18,
+                  bottom: 4,
+                }}
+              >
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  vertical={false}
+                  stroke="var(--border)"
                 />
-
-              </BarChart>
-
-            </ResponsiveContainer>
-
-          </div>
-
-        </div>
-
-      </div>
-
-      {/* Review trends */}
-
-      <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-
-        <h3 className="font-semibold text-gray-900">
-          Review Trends
-        </h3>
-
-        <p className="mt-1 text-sm text-gray-500">
-          Reviews created over the last 30 days.
-        </p>
-
-        <div className="mt-4 h-72">
-
-          {data.review_trends?.length ? (
-
-            <ResponsiveContainer width="100%" height="100%">
-
-              <LineChart data={data.review_trends}>
-
-                <CartesianGrid strokeDasharray="3 3" />
 
                 <XAxis
                   dataKey="date"
-                  tick={{ fontSize: 11 }}
+                  tickFormatter={formatDate}
+                  tick={{
+                    fill: "var(--text-secondary)",
+                    fontSize: 10,
+                  }}
+                  tickLine={false}
+                  axisLine={false}
+                  minTickGap={25}
                 />
 
-                <YAxis allowDecimals={false} />
+                <YAxis
+                  allowDecimals={false}
+                  tick={{
+                    fill: "var(--text-muted)",
+                    fontSize: 10,
+                  }}
+                  tickLine={false}
+                  axisLine={false}
+                />
 
-                <Tooltip />
+                <Tooltip
+                  contentStyle={CHART_TOOLTIP_STYLE}
+                  labelFormatter={(value) =>
+                    formatDate(value)
+                  }
+                  formatter={(value) => [
+                    formatNumber(value),
+                    "Reviews",
+                  ]}
+                />
 
                 <Line
                   type="monotone"
                   dataKey="count"
-                  stroke="#0e7c66"
+                  stroke="#8170f5"
                   strokeWidth={3}
-                  dot={{ r: 3 }}
+                  dot={false}
+                  activeDot={{
+                    r: 6,
+                    stroke: "var(--surface)",
+                    strokeWidth: 3,
+                  }}
+                  animationDuration={1000}
                 />
-
               </LineChart>
-
             </ResponsiveContainer>
-
           ) : (
-            <div className="flex h-full items-center justify-center text-sm text-gray-500">
-              No review trend data available.
-            </div>
+            <ChartEmptyState message="No review activity found in the last 30 days." />
           )}
-
         </div>
+      </motion.section>
 
-      </div>
+      {/* PRODUCT PERFORMANCE */}
 
-      {/* Product performance */}
+      <motion.section
+        className="dashboard-panel"
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.37 }}
+      >
+        <SectionHeading
+          icon={Package}
+          title="Product performance"
+          subtitle="Your top products ranked by customer review volume."
+        />
 
-      <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-
-        <h3 className="font-semibold text-gray-900">
-          Product Performance
-        </h3>
-
-        <div className="mt-4 overflow-x-auto">
-
-          <table className="w-full text-left text-sm">
-
-            <thead className="border-b bg-gray-50 text-gray-600">
-
-              <tr>
-                <th className="px-4 py-3">Product</th>
-                <th className="px-4 py-3">Review Count</th>
-              </tr>
-
-            </thead>
-
-            <tbody>
-
-              {data.product_performance.map((product) => (
-
-                <tr
-                  key={product.product_id}
-                  className="border-b last:border-0"
-                >
-
-                  <td className="px-4 py-3 font-medium text-gray-800">
-                    {product.product_name}
-                  </td>
-
-                  <td className="px-4 py-3">
-                    {product.review_count}
-                  </td>
-
-                </tr>
-
-              ))}
-
-              {!data.product_performance.length && (
+        {productPerformance.length > 0 ? (
+          <div className="dashboard-table-wrapper">
+            <table className="dashboard-table">
+              <thead>
                 <tr>
-                  <td
-                    colSpan="2"
-                    className="px-4 py-6 text-center text-gray-500"
-                  >
-                    No product data available.
-                  </td>
+                  <th>Product</th>
+                  <th>Product ID</th>
+                  <th>Review count</th>
+                  <th>Share of reviews</th>
                 </tr>
-              )}
+              </thead>
 
-            </tbody>
+              <tbody>
+                {productPerformance.map((product, index) => {
+                  const totalReviews = Number(
+                    overview.total_reviews || 0
+                  );
 
-          </table>
+                  const share = totalReviews > 0
+                    ? (
+                        (Number(product.review_count || 0) /
+                          totalReviews) *
+                        100
+                      )
+                    : 0;
 
-        </div>
+                  return (
+                    <tr key={product.product_id}>
+                      <td>
+                        <div className="dashboard-product-name">
+                          <div className="dashboard-product-rank">
+                            {index + 1}
+                          </div>
 
-      </div>
+                          <strong>{product.product_name}</strong>
+                        </div>
+                      </td>
 
-      {/* Product issues */}
+                      <td>
+                        <span className="dashboard-table-muted">
+                          #{product.product_id}
+                        </span>
+                      </td>
 
-      <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+                      <td>
+                        <strong>
+                          {formatNumber(product.review_count)}
+                        </strong>
+                      </td>
 
-        <h3 className="font-semibold text-gray-900">
-          Frequently Reported Product Problems
-        </h3>
+                      <td>
+                        <div className="dashboard-share-cell">
+                          <div className="dashboard-share-track">
+                            <div
+                              className="dashboard-share-fill"
+                              style={{
+                                width: `${Math.min(share, 100)}%`,
+                              }}
+                            />
+                          </div>
 
-        <div className="mt-4 overflow-x-auto">
+                          <span>{share.toFixed(1)}%</span>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <ChartEmptyState message="No product performance data is available yet." />
+        )}
+      </motion.section>
 
-          <table className="w-full text-left text-sm">
+      {/* FREQUENTLY REPORTED ISSUES */}
 
-            <thead className="border-b bg-gray-50 text-gray-600">
+      <motion.section
+        className="dashboard-panel"
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.42 }}
+      >
+        <SectionHeading
+          icon={AlertTriangle}
+          title="Frequently reported product problems"
+          subtitle="Issues identified from negative customer feedback."
+        />
 
-              <tr>
-                <th className="px-4 py-3">Product</th>
-                <th className="px-4 py-3">Problem</th>
-                <th className="px-4 py-3">Reviews</th>
-                <th className="px-4 py-3">Negative Reviews</th>
-                <th className="px-4 py-3">Severity</th>
-              </tr>
-
-            </thead>
-
-            <tbody>
-
-              {data.top_issues.map((issue, index) => (
-
-                <tr
-                  key={`${issue.product_id}-${issue.issue_name}-${index}`}
-                  className="border-b last:border-0"
-                >
-
-                  <td className="px-4 py-3">
-                    {issue.product_name}
-                  </td>
-
-                  <td className="px-4 py-3 font-medium">
-                    {issue.issue_name}
-                  </td>
-
-                  <td className="px-4 py-3">
-                    {issue.review_count}
-                  </td>
-
-                  <td className="px-4 py-3">
-                    {issue.negative_review_count}
-                  </td>
-
-                  <td className="px-4 py-3">
-
-                    <span
-                      className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                        issue.severity === "high"
-                          ? "bg-red-100 text-red-700"
-                          : issue.severity === "medium"
-                          ? "bg-yellow-100 text-yellow-700"
-                          : "bg-green-100 text-green-700"
-                      }`}
-                    >
-                      {issue.severity}
-                    </span>
-
-                  </td>
-
-                </tr>
-
-              ))}
-
-              {!data.top_issues.length && (
+        {topIssues.length > 0 ? (
+          <div className="dashboard-table-wrapper">
+            <table className="dashboard-table">
+              <thead>
                 <tr>
-                  <td
-                    colSpan="5"
-                    className="px-4 py-6 text-center text-gray-500"
-                  >
-                    No product problems have been detected yet.
-                  </td>
+                  <th>Product</th>
+                  <th>Reported problem</th>
+                  <th>Reviews</th>
+                  <th>Negative mentions</th>
+                  <th>Severity</th>
                 </tr>
-              )}
+              </thead>
 
-            </tbody>
+              <tbody>
+                {topIssues.map((issue, index) => (
+                  <tr
+                    key={`${issue.product_id}-${issue.issue_name}-${index}`}
+                  >
+                    <td>
+                      <strong>{issue.product_name}</strong>
+                    </td>
 
-          </table>
+                    <td>{issue.issue_name}</td>
 
-        </div>
+                    <td>
+                      {formatNumber(issue.review_count)}
+                    </td>
 
-      </div>
+                    <td>
+                      {formatNumber(issue.negative_review_count)}
+                    </td>
 
-      {/* CSV upload */}
+                    <td>
+                      <span
+                        className={`dashboard-severity-badge ${
+                          getSeverityClass(issue.severity)
+                        }`}
+                      >
+                        <span />
+                        {issue.severity || "Low"}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <ChartEmptyState message="No frequently reported product problems have been generated yet." />
+        )}
+      </motion.section>
+
+      {/* CSV UPLOAD */}
 
       <CSVUpload
         organizationId={organizationId}
-        onImported={fetchAnalytics}
+        onImported={() => fetchAnalytics(true)}
       />
 
+      {/* FOOTER NOTE */}
+
+      <div className="dashboard-footer-note">
+        <div>
+          <Clock3 size={15} />
+          Analytics are based on the data currently available in your workspace.
+        </div>
+
+        <span>
+          <Star size={14} />
+          Powered by ReviewGuard AI
+        </span>
+      </div>
     </div>
   );
 }

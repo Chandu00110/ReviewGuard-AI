@@ -1,44 +1,125 @@
 import { useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { ShieldCheck } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import AuthShell, { AuthError, AuthField } from "./AuthShell";
 
 export default function Login() {
   const { user, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const [form, setForm] = useState({ email: "", password: "" });
-  const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-  if (user) return <Navigate to={user.role === "business" ? "/" : "/customer"} replace />;
 
-  async function submit(event) {
-    event.preventDefault();
-    setSaving(true); setError("");
-    try {
-      const loggedIn = await login(form);
-      const fallback = loggedIn.role === "business" ? "/" : "/customer";
-      navigate(location.state?.from || fallback, { replace: true });
-    } catch (err) {
-      setError(err.response?.data?.detail || "Unable to sign in. Please try again.");
-    } finally { setSaving(false); }
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  if (user) {
+    return <Navigate to={user.role === "business" ? "/" : "/customer"} replace />;
   }
 
-  return <AuthShell title="Welcome back" subtitle="Sign in to your ReviewGuard AI account">
-    <form onSubmit={submit} className="space-y-4">
-      <Field label="Email address"><input type="email" autoComplete="email" required value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} className={inputClass} placeholder="you@example.com" /></Field>
-      <Field label="Password"><input type="password" autoComplete="current-password" required value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} className={inputClass} placeholder="Your password" /></Field>
-      {error && <ErrorText>{error}</ErrorText>}
-      <button disabled={saving} className={primaryButton}>{saving ? "Signing in..." : "Sign in"}</button>
-    </form>
-    <p className="mt-6 text-center text-sm text-slate-600">Don't have an account? <Link className="font-semibold text-indigo-600" to="/register">Create account</Link></p>
-  </AuthShell>;
-}
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setError("");
 
-export function AuthShell({ title, subtitle, children }) {
-  return <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10"><div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm sm:p-9"><div className="mb-7 flex items-center gap-3"><div className="rounded-xl bg-indigo-600 p-3 text-white"><ShieldCheck size={24} /></div><div><p className="font-bold text-slate-900">ReviewGuard AI</p><p className="text-xs text-slate-500">Product Review Intelligence</p></div></div><h1 className="text-2xl font-bold text-slate-900">{title}</h1><p className="mt-1 mb-7 text-sm text-slate-500">{subtitle}</p>{children}</div></div>;
+    if (!email.trim() || !password) {
+      setError("Enter your email address and password.");
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      const loggedInUser = await login({
+        email: email.trim().toLowerCase(),
+        password,
+      });
+
+      const fallbackPath = loggedInUser.role === "business" ? "/" : "/customer";
+      const requestedPath = location.state?.from?.pathname;
+      const requestedRole = requestedPath?.startsWith("/customer") ? "customer" : "business";
+      const canReturnToRequestedPath =
+        requestedPath &&
+        requestedPath.startsWith("/") &&
+        !requestedPath.startsWith("//") &&
+        !["/login", "/register"].includes(requestedPath) &&
+        requestedRole === loggedInUser.role;
+
+      navigate(canReturnToRequestedPath ? requestedPath : fallbackPath, { replace: true });
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      setError(typeof detail === "string" ? detail : "Unable to sign in. Check your details and try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <AuthShell
+      eyebrow="WELCOME BACK"
+      title={<>Good to see<br />you again.</>}
+      subtitle="Sign in to continue turning customer feedback into confident decisions."
+    >
+      <div className="rg-auth-heading">
+        <h2>Sign in</h2>
+        <p>Enter your account details to continue.</p>
+      </div>
+
+      <form className="rg-auth-form" onSubmit={handleSubmit}>
+        <AuthField label="Email address" htmlFor="login-email">
+          <div className="rg-auth-input-wrap">
+            <Mail size={17} aria-hidden="true" />
+            <input
+              id="login-email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              autoFocus
+              required
+              maxLength={255}
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="name@company.com"
+            />
+          </div>
+        </AuthField>
+
+        <AuthField label="Password" htmlFor="login-password">
+          <div className="rg-auth-input-wrap">
+            <LockKeyhole size={17} aria-hidden="true" />
+            <input
+              id="login-password"
+              name="password"
+              type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              required
+              maxLength={128}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="Enter your password"
+            />
+            <button
+              className="rg-auth-password-toggle"
+              type="button"
+              onClick={() => setShowPassword((visible) => !visible)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+            >
+              {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+            </button>
+          </div>
+        </AuthField>
+
+        {error ? <AuthError>{error}</AuthError> : null}
+
+        <button className="rg-auth-submit" type="submit" disabled={submitting}>
+          {submitting ? <span className="rg-auth-spinner" /> : <>Sign in <ArrowRight size={17} /></>}
+        </button>
+      </form>
+
+      <p className="rg-auth-switch">
+        Don't have an account? <Link to="/register">Create an account</Link>
+      </p>
+      <p className="rg-auth-legal">ReviewGuard AI · Product Review Intelligence</p>
+    </AuthShell>
+  );
 }
-export function Field({ label, children }) { return <label className="block"><span className="mb-1.5 block text-sm font-medium text-slate-700">{label}</span>{children}</label>; }
-export const inputClass = "w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100";
-export const primaryButton = "w-full rounded-lg bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60";
-export function ErrorText({ children }) { return <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{children}</p>; }
