@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     SECRET_KEY: str
     CORS_ORIGINS: str = "http://localhost:5173"
 
-    model_config = SettingsConfigDict(extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env",extra="ignore")
 
     @model_validator(mode="after")
     def validate_production_settings(self):
