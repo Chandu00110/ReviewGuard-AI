@@ -27,7 +27,7 @@ SENTIMENT_MODEL_VERSION = (
 )
 
 SUSPICIOUS_MODEL_VERSION = "reviewguard-suspicion-v1"
-ISSUE_MODEL_VERSION = "reviewguard-aspect-v1"
+ISSUE_MODEL_VERSION = "reviewguard-absa-v1"
 
 
 @router.get("/dashboard")

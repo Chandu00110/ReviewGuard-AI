@@ -13,7 +13,7 @@ from app.services.product_insights_service import generate_product_insights
 
 router = APIRouter(prefix="/analysis/products", tags=["Product Insights"])
 SUMMARY_MODEL_VERSION = "sshleifer/distilbart-cnn-12-6"
-ISSUE_MODEL_VERSION = "reviewguard-aspect-v1"
+ISSUE_MODEL_VERSION = "reviewguard-absa-v1"
 
 
 def _get_product(db: Session, product_id: int, user: User | None = None) -> Product:

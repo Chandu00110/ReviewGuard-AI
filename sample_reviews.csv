@@ -1,6 +1,5 @@
-product_id,content,rating,title,external_review_id,reviewer_identifier,review_date
-1,The camera quality is excellent and the display is beautiful,5,Excellent phone,REV001,user101,2026-12-20
-1,Battery drains quickly and charging is very slow,2,Battery problem,REV002,user102,2026-12-21
-1,The phone performance is smooth and the design is excellent,5,Great performance,REV003,user103,2026-12-21
-1,The display flickers and the battery backup is poor,1,Display and battery issues,REV004,user104,2026-12-22
-1,Good value for money and excellent sound quality,4,Good product,REV005,user105,2026-12-22
+name,description,category,brand,sku,image_url
+Wireless Headphones,Bluetooth headphones,Electronics,SoundMax,SM-101,
+Running Shoes,Lightweight running shoes,Footwear,SportPro,SP-201,
+Smart Watch,Smart fitness watch,Electronics,TechLife,TL-301,
+Gaming Mouse,Gaming mouse with RGB,Accessories,GamePro,GP-401,

@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import api from "../services/api";
+import ProductCSVImport from "../components/ProductCSVImport";
 
 const emptyForm = {
   name: "", description: "", category: "", brand: "", sku: "", image_url: "", status: "active",
@@ -199,6 +200,11 @@ export default function Products() {
         <div><div className="rg-eyebrow">CATALOG MANAGEMENT</div><h1>Products</h1><p>Manage your catalog and keep product information organized.</p></div>
         <button className="rg-button rg-button-primary" onClick={openCreate}><Plus size={18} />Add product</button>
       </div>
+      
+      <ProductCSVImport
+        organizationId={selectedOrganization.id}
+        onImported={loadProducts}
+      />
 
       <div className="rg-stat-grid rg-product-stats">
         <div className="rg-stat-card"><span className="rg-stat-icon rg-stat-indigo"><Package size={19} /></span><div><span className="rg-stat-label">Products found</span><strong>{total.toLocaleString()}</strong><small>Matching your current filters</small></div></div>
