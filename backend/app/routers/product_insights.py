@@ -10,9 +10,10 @@ from app.schemas import (
     ProductSummaryRead, ProductIssueListResponse,
 )
 from app.services.product_insights_service import generate_product_insights
+from app.services.summary_service import MODEL_NAME as SUMMARY_MODEL_VERSION
 
 router = APIRouter(prefix="/analysis/products", tags=["Product Insights"])
-SUMMARY_MODEL_VERSION = "sshleifer/distilbart-cnn-12-6"
+# SUMMARY_MODEL_VERSION = "sshleifer/distilbart-cnn-12-6"
 ISSUE_MODEL_VERSION = "reviewguard-absa-v1"
 
 
